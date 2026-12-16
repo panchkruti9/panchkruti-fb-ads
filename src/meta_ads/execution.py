@@ -570,9 +570,12 @@ def upload(client, asset, data):
     req = Request(url, data=body, headers={"Authorization": f"Bearer {client.token}",
                                            "Content-Type": f"multipart/form-data; boundary={boundary}"})
     try:
-        with client.opener.open(req, timeout=120) as response:
+        with client.opener.open(req, timeout=300 if video else 120) as response:
             payload = json.load(response)
-    except (HTTPError, OSError, ValueError):
+    except HTTPError as error:
+        from .meta import provider_error
+        raise Stop(provider_error(error, client.prefix + "/" + edge, client.token)) from None
+    except (OSError, ValueError):
         raise Stop("Meta media upload was not confirmed. Reconcile before retrying.") from None
     if video:
         return {"id": meta_id(payload["id"])}
