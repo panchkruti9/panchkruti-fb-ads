@@ -159,6 +159,16 @@ def engagement_audience_recipe(run, client, spec):
         source_id = meta_id(actors["instagram_user_id"])
         edge, source_type, event = "connected_instagram_accounts", "ig_business", "ig_business_profile_all"
     available = {item["id"] for item in client.pages(client.prefix + "/" + edge, "id")}
+    if scope == "instagram-engagement" and source_id not in available:
+        # Some accounts omit Page-linked Instagram actors from the ad-account edge.
+        # Accept the source only if the verified publishing Page links the same ID.
+        try:
+            page = client.request(actors["page_id"], {"fields": "id,instagram_business_account"})
+        except (KeyError, ValueError):
+            page = {}
+        linked = (page.get("instagram_business_account") or {}).get("id")
+        if page.get("id") == actors["page_id"] and linked == source_id:
+            available.add(linked)
     require(source_id in available, "The approved engagement source is not linked to this ad account.")
     return {**data, "rule": {"inclusions": {"operator": "or", "rules": [{
         "event_sources": [{"id": source_id, "type": source_type}], "retention_seconds": days * 86400,
