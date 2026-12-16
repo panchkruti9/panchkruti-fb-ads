@@ -143,11 +143,15 @@ def engagement_audience_recipe(run, client, spec):
         require(set(ids) <= owned, "A video was not found in the configured account's video inventory.")
         return {**data, "prefill": True, "rule": [{"object_id": value, "event_name": "video_view_25_percent"} for value in ids]}
 
+    from .execution import identity
+    # The approved brand can identify its Page and Instagram through a verified
+    # reference ad instead of duplicating those IDs in the brand profile.
+    actors = identity({"adsets": [{"placements": ["instagram_feed"]}]}, client)
     if scope == "facebook-engagement":
-        source_id = meta_id(account_identity("page_id"))
+        source_id = meta_id(actors["page_id"])
         edge, source_type, event = "promote_pages", "page", "page_engaged"
     else:
-        source_id = meta_id(account_identity("instagram_id"))
+        source_id = meta_id(actors["instagram_user_id"])
         edge, source_type, event = "connected_instagram_accounts", "ig_business", "ig_business_profile_all"
     available = {item["id"] for item in client.pages(client.prefix + "/" + edge, "id")}
     require(source_id in available, "The approved engagement source is not linked to this ad account.")
