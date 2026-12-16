@@ -246,6 +246,12 @@ def read_object(client, node, status):
         for field in ("custom_audiences", "excluded_custom_audiences"):
             if field in expected["targeting"]:
                 remote[field] = [{"id": str(row["id"])} for row in remote.get(field, [])]
+        if "flexible_spec" in expected["targeting"]:
+            # Meta adds the display name when it reads back an interest sent as an ID.
+            # Preserve all other keys and entries so an actual targeting change still fails.
+            for group in remote.get("flexible_spec", []):
+                for interest in group.get("interests", []):
+                    interest.pop("name", None)
     comparison = data
     if node.get("kind") == "creative" and isinstance(expected.get("name"), str):
         returned_name = data.get("name")
