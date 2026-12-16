@@ -40,6 +40,11 @@ def inspect_capabilities(store, run, client):
     observations = {}
     try:
         data["audiences"] = client.audience_inventory()
+        for audience in data["audiences"]:
+            try:
+                audience["verified_rule"] = client.owned(audience["id"], "name,description,rule,subtype")
+            except (Stop, KeyError, ValueError, OSError):
+                audience["rule_unavailable"] = True
         observations["existing_audiences"] = {"state": "available", "observed_at": data["observed_at"],
             "check": "Inventory read succeeded; verify each selected audience's delivery eligibility before use."}
     except (Stop, KeyError, ValueError, OSError) as error:
