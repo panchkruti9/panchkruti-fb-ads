@@ -618,6 +618,27 @@ class Executor:
 
         def verify(response):
             node = {"id": meta_id(response["id"]), "kind": kind, "settings": expected, **(extra or {})}
+            target = expected.get("targeting", {})
+            if kind == "adset" and target.get("custom_audiences") and status == "PAUSED":
+                actual = client.owned(node["id"], "configured_status,campaign_id,targeting")
+                require(actual["configured_status"] == "PAUSED" and actual["campaign_id"] == expected["campaign_id"],
+                        "The retargeting ad set is not paused under the approved campaign.")
+                observed = actual.get("targeting") or {}
+                for field in ("custom_audiences", "excluded_custom_audiences"):
+                    wanted = {item["id"] for item in target.get(field, [])}
+                    got = {str(item["id"]) for item in observed.get(field, [])}
+                    require(wanted == got, "Retargeting audience IDs changed before expansion correction.")
+                if any((observed.get("targeting_relaxation_types") or {}).values()):
+                    corrected = {**target, "targeting_relaxation_types": {"custom_audience": 0, "lookalike": 0}}
+                    def check_correction(_):
+                        check = client.owned(node["id"], "configured_status,campaign_id,targeting")
+                        require(check["configured_status"] == "PAUSED" and check["campaign_id"] == expected["campaign_id"],
+                                "The retargeting ad set changed during correction.")
+                        require(not any((check.get("targeting", {}).get("targeting_relaxation_types") or {}).values()),
+                                "Meta did not disable custom audience expansion.")
+                        return {"id": node["id"]}
+                    self.step(key + ":strict-audience", {"kind": "targeting_correction", "id": node["id"], "targeting": corrected},
+                              lambda: client.request(node["id"], {"targeting": corrected}, post=True), check_correction)
             remote = read_object(client, node, status)
             if status:
                 node.update(configured_status=remote["configured_status"], effective_status=remote["effective_status"])

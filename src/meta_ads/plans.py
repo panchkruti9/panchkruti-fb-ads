@@ -317,6 +317,7 @@ def targeting(aset):
         if scope["include"]:
             values["custom_audiences"] = [{"id": key} for key in scope["include"]]
             values["targeting_automation"] = {"advantage_audience": 0}
+            values["targeting_relaxation_types"] = {"custom_audience": 0, "lookalike": 0}
         if scope["exclude"]:
             values["excluded_custom_audiences"] = [{"id": key} for key in scope["exclude"]]
     if "audience_controls" in aset:
