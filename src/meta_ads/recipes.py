@@ -103,7 +103,7 @@ def audience_recipe(run, client):
             "Website audience needs name, event, retention_days and exact product_url.")
     name = campaign_key(spec["name"])
     require(name.startswith(run["request"]["name"] + "-"), "Audience name is outside this product's managed namespace.")
-    require(spec["event"] in {"PageView", "ViewContent", "AddToCart", "InitiateCheckout", "Purchase"}, "Unsupported audience event.")
+    require(spec["event"] in {"PageView", "ViewContent", "AddToCart", "InitiateCheckout", "AddPaymentInfo", "Purchase"}, "Unsupported audience event.")
     scope = spec.get("scope", "product-page")
     require(scope in {"product-page", "all-store"}, "Choose product-page or explicitly all-store audience scope.")
     require(scope != "product-page" or spec["event"] in {"PageView", "ViewContent"},
