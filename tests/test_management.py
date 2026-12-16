@@ -10,7 +10,7 @@ import test_lifecycle as fixtures
 from test_lifecycle import IMG, NAME, valid_result
 from meta_ads.assessment import assess, business_summary, capture_learning_baseline, learning_budget, review_timing
 from meta_ads.authority import owner_required, grant
-from meta_ads.execution import approve_creative, verify_creative_approvals, make_proposal
+from meta_ads.execution import approve_creative, verify_creative_approvals, make_proposal, read_object
 from meta_ads.meta import Stop, configured
 from meta_ads.plans import targeting
 from meta_ads.recipes import audience_recipe, carousel_cards, verify_catalogue
@@ -224,6 +224,17 @@ class ManagementTest(unittest.TestCase):
         aset["audience"] = {"mode": "retargeting", "include": ["101"], "exclude": []}
         with self.assertRaises(Stop):
             targeting(aset)
+
+    def test_meta_interest_readback_matches_id_despite_display_name(self):
+        sent = {"flexible_spec": [{"interests": [{"id": "664130153728886"}]}]}
+        remote = deepcopy(sent)
+        remote["flexible_spec"][0]["interests"][0]["name"] = "Skin care (cosmetics)"
+        node = {"id": "103", "settings": {"targeting": sent}}
+        with patch.object(self.client, "owned", return_value={"targeting": remote}):
+            read_object(self.client, node, None)
+            remote["flexible_spec"][0]["interests"][0]["id"] = "55"
+            with self.assertRaises(Stop):
+                read_object(self.client, node, None)
 
     def test_single_scaling_window_requires_more_orders_and_repeatability(self):
         run = self.evidence_run()
