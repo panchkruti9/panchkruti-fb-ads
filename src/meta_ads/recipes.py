@@ -57,6 +57,11 @@ def inspect_capabilities(store, run, client):
         data["videos"] = list(client.pages(client.prefix + "/advideos", "id,title,created_time"))
     except (Stop, KeyError, ValueError, OSError) as error:
         data["limitations"].append("Video discovery: " + str(error))
+    for edge in ("connected_instagram_accounts", "promote_pages"):
+        try:
+            data[edge] = list(client.pages(client.prefix + "/" + edge, "id,name"))
+        except (Stop, KeyError, ValueError, OSError) as error:
+            data["limitations"].append(edge + ": " + str(error))
     page = account_identity("page_id")
     if page:
         try:
