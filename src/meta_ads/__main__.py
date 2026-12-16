@@ -120,6 +120,9 @@ def command():
     p.add_argument("--id")
     p.add_argument("--absent", action="store_true", help="Record independently verified non-execution.")
     p.add_argument("--reference")
+    p = sub.add_parser("withdraw-audience")
+    p.add_argument("run_id")
+    p.add_argument("--reference", required=True)
     p = sub.add_parser("worker", help="Process ready or due jobs using the read-only credentials.")
     p.add_argument("--run")
     p.add_argument("--watch", action="store_true")
@@ -348,6 +351,24 @@ def main():
                 emit(show(execute(store, run["id"]) if args.execute else updated))
             elif name == "execute":
                 emit(show(execute(store, run["id"])))
+            elif name == "withdraw-audience":
+                with store.lease("executor"):
+                    run = store.get(run["id"])
+                    proposal = run.get("proposal") or {}
+                    require(run["step"] == "audience-creation" and proposal.get("operation") == "audience",
+                            "No audience-creation proposal is pending.")
+                    journal = run.get("write_journal", {}).get(proposal["id"], {})
+                    require(not journal, "Reconcile all audience writes before withdrawing the proposal.")
+                    queue = run.get("audience_creation_queue", [])
+                    require(queue and queue[0]["name"] == proposal["action"]["name"],
+                            "The pending audience differs from the queue.")
+                    run["history"].append({"step": "audience-creation", "proposal": proposal, "withdrawn": args.reference})
+                    run.pop("approval", None)
+                    run.pop("audience_creation_queue", None)
+                    run.pop("connected_context", None)
+                    run.update(step="audience-planning", status="ready", proposal=None, blockers=[], outcome=None)
+                    store.save(run, "audience_proposal_withdrawn", {"name": proposal["action"]["name"], "reference": args.reference})
+                    emit(show(run))
             elif name == "reconcile":
                 from .gateway import enabled, invoke
                 if enabled(store):
