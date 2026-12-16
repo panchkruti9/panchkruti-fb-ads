@@ -48,7 +48,8 @@ META_FIELDS = ("campaign_id,adset_id,ad_id,spend,impressions,reach,frequency,inl
                "outbound_clicks,actions,action_values,date_start,date_stop")
 ROOT_DRIVE = "https://www.googleapis.com/drive/v3"
 OPEN = build_opener(NoRedirect())
-MAX_MEDIA_BYTES = 50 * 1024 * 1024
+# The signed GitHub job separately caps the complete encrypted media bundle.
+MAX_MEDIA_BYTES = 128 * 1024 * 1024
 _drive_session = None
 
 
