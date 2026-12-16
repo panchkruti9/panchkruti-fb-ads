@@ -878,6 +878,9 @@ class Executor:
             payload = {k: v for k, v in data.items() if k not in {"retention_days", "audience_scope"}}
             if data.get("audience_scope") == "video-engagement":
                 payload["retention_days"] = data["retention_days"]
+            else:
+                # Meta v25+ infers rule-based website and platform-engagement types.
+                payload.pop("subtype", None)
             node = self.create("audience:" + data["name"], "audience", "customaudiences", payload)
             return {"audience_id": node["id"], "name": data["name"], "scope": data.get("audience_scope", "product-page"),
                     "eligibility": "Verify population and delivery status before targeting."}
