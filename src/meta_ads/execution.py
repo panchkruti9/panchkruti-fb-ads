@@ -20,7 +20,8 @@ from .authority import owner_required
 
 OWNER_ACTIONS = {"activate", "budget"}
 GATES = {"campaign-build": "build", "activate": "activate", "retire": "pause",
-         "optimization-execution": "pause", "scaling-approval": "budget", "safety-pause": "pause"}
+         "optimization-execution": "pause", "scaling-approval": "budget", "safety-pause": "pause",
+         "audience-creation": "audience"}
 
 
 def operation_for(run):

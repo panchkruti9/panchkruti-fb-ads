@@ -48,6 +48,10 @@ def inspect_capabilities(store, run, client):
         data["saved_audiences"] = client.saved_audience_inventory()
     except (Stop, AttributeError, KeyError, ValueError, OSError) as error:
         data["limitations"].append("Saved audience discovery: " + str(error))
+    try:
+        data["videos"] = list(client.pages(client.prefix + "/advideos", "id,title,created_time"))
+    except (Stop, KeyError, ValueError, OSError) as error:
+        data["limitations"].append("Video discovery: " + str(error))
     page = account_identity("page_id")
     if page:
         try:
