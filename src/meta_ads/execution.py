@@ -239,6 +239,12 @@ def read_object(client, node, status):
     data = client.owned(node["id"], fields)
     if isinstance(expected.get("rule"), (dict, list)) and isinstance(data.get("rule"), str):
         data["rule"] = json.loads(data["rule"])
+    if isinstance(expected.get("rule"), dict) and isinstance(data.get("rule"), dict):
+        # Meta returns numeric event-source IDs even when the request used strings.
+        for item in data["rule"].get("inclusions", {}).get("rules", []):
+            for source in item.get("event_sources", []):
+                if "id" in source:
+                    source["id"] = str(source["id"])
     if "targeting" in expected:
         remote = data.get("targeting") or {}
         if expected["targeting"].get("custom_audiences"):

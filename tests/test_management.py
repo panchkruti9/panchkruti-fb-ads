@@ -236,6 +236,19 @@ class ManagementTest(unittest.TestCase):
             with self.assertRaises(Stop):
                 read_object(self.client, node, None)
 
+    def test_meta_rule_readback_accepts_numeric_source_id_only(self):
+        rule = {"inclusions": {"operator": "or", "rules": [{"event_sources": [{"id": "12", "type": "pixel"}],
+                "retention_seconds": 2592000, "filter": {"operator": "and", "filters": [{"field": "event", "operator": "eq", "value": "PageView"}]}}]}}
+        actual = deepcopy(rule)
+        actual["inclusions"]["rules"][0]["event_sources"][0]["id"] = 12
+        node = {"id": "103", "settings": {"rule": rule}}
+        with patch.object(self.client, "owned", return_value={"rule": json.dumps(actual)}):
+            read_object(self.client, node, None)
+        actual["inclusions"]["rules"][0]["event_sources"][0]["id"] = 13
+        with patch.object(self.client, "owned", return_value={"rule": json.dumps(actual)}):
+            with self.assertRaises(Stop):
+                read_object(self.client, node, None)
+
     def test_single_scaling_window_requires_more_orders_and_repeatability(self):
         run = self.evidence_run()
         run["request"]["facts"]["economics"] = self.realized_economics()
