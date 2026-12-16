@@ -190,13 +190,21 @@ def ad_plan(run, approved_assets):
     seen, valid_sets, adset_total = set(), set(), 0
     for aset in seq(plan["adsets"], "ad sets", nonempty=True):
         required = {"name", "daily_minor", "country_codes", "placements", "existing_adset_id", "ads"}
-        require(required <= obj(aset).keys() <= required | {"audience"}, "Invalid ad set plan fields.")
+        require(required <= obj(aset).keys() <= required | {"audience", "audience_controls"}, "Invalid ad set plan fields.")
         approved = steps.get("audience-planning", {}).get("data", {}).get("targeting_requirements", {})
         approved = approved.get("adset_audiences", {}) if isinstance(approved, dict) else {}
         if "audience" in aset or aset["name"] in approved:
             scope = audience_scope(aset.get("audience"))
             require(approved.get(aset["name"]) == scope,
                     "Ad set audience differs from Audience Planning.")
+        if "audience_controls" in aset:
+            controls = audience_controls(aset["audience_controls"])
+            saved = steps.get("audience-planning", {}).get("data", {}).get("targeting_requirements", {})
+            require(saved.get("adset_controls", {}).get(aset["name"]) == controls,
+                    "Ad set audience controls differ from Audience Planning.")
+            scope = aset.get("audience") or {}
+            require(not controls.get("interest_id") or scope.get("mode", "broad") == "broad",
+                    "An interest suggestion cannot broaden a retargeting audience.")
         child_name(aset["name"], root)
         require(aset["name"] not in valid_sets, "Duplicate ad set.")
         valid_sets.add(aset["name"])
@@ -285,6 +293,17 @@ def ad_plan(run, approved_assets):
                                           if key in approved_assets}}
 
 
+def audience_controls(value):
+    value = obj(value)
+    require(bool(value) and value.keys() <= {"minimum_age", "interest_id"}, "Invalid audience controls.")
+    if "minimum_age" in value:
+        age = value["minimum_age"]
+        require(type(age) is int and 18 <= age <= 25, "Supported minimum age must be 18..25.")
+    if "interest_id" in value:
+        meta_id(value["interest_id"])
+    return value
+
+
 def targeting(aset):
     values = {"geo_locations": {"countries": aset["country_codes"]}, "publisher_platforms": []}
     for name in aset["placements"]:
@@ -300,4 +319,12 @@ def targeting(aset):
             values["targeting_automation"] = {"advantage_audience": 0}
         if scope["exclude"]:
             values["excluded_custom_audiences"] = [{"id": key} for key in scope["exclude"]]
+    if "audience_controls" in aset:
+        controls = audience_controls(aset["audience_controls"])
+        if "minimum_age" in controls:
+            values["age_min"] = controls["minimum_age"]
+        if "interest_id" in controls:
+            require(not values.get("custom_audiences"), "An interest suggestion cannot broaden a retargeting audience.")
+            values["flexible_spec"] = [{"interests": [{"id": controls["interest_id"]}]}]
+            values["targeting_automation"] = {"advantage_audience": 1}
     return values

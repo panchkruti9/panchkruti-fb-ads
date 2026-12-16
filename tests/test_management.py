@@ -192,6 +192,39 @@ class ManagementTest(unittest.TestCase):
         self.assertEqual(recipe["rule"]["inclusions"]["rules"][0]["retention_seconds"], 14*86400)
         self.assertNotIn("users", recipe)
 
+    def test_engagement_audiences_use_only_linked_sources_and_selected_videos(self):
+        self.attach_brand()
+        scope = {"facebook-engagement": ("promote_pages", "11", "page_engaged"),
+                 "instagram-engagement": ("connected_instagram_accounts", "13", "ig_business_profile_all")}
+        with configured(self.run["request"]["brand"]):
+            for name, (edge, source, event) in scope.items():
+                spec = {"name": NAME + "-warm-60d", "scope": name, "retention_days": 60}
+                self.run["records"]["optimization-decision"] = {"data": {"audience": spec, "rationale": "Use platform engagement."}}
+                with patch.object(self.client, "pages", return_value=[{"id": source}], create=True) as pages:
+                    payload = audience_recipe(self.run, self.client)
+                    self.assertTrue(pages.call_args.args[0].endswith("/" + edge))
+                rule, = payload["rule"]["inclusions"]["rules"]
+                self.assertEqual(rule["event_sources"][0]["id"], source)
+                self.assertEqual(rule["filter"]["filters"][0]["value"], event)
+                with patch.object(self.client, "pages", return_value=[{"id": "42"}], create=True):
+                    with self.assertRaises(Stop):
+                        audience_recipe(self.run, self.client)
+            spec.update(scope="video-engagement", video_ids=["45"])
+            with patch.object(self.client, "pages", return_value=[{"id": "45"}], create=True):
+                payload = audience_recipe(self.run, self.client)
+            self.assertEqual(payload["rule"], [{"object_id": "45", "event_name": "video_view_25_percent"}])
+            self.assertTrue(payload["prefill"])
+
+    def test_broad_suggestions_do_not_expand_warm_audiences(self):
+        aset = {"country_codes": ["IN"], "placements": ["instagram_feed"],
+                "audience_controls": {"minimum_age": 22, "interest_id": "664130153728886"}}
+        actual = targeting(aset)
+        self.assertEqual(actual["age_min"], 22)
+        self.assertEqual(actual["targeting_automation"], {"advantage_audience": 1})
+        aset["audience"] = {"mode": "retargeting", "include": ["101"], "exclude": []}
+        with self.assertRaises(Stop):
+            targeting(aset)
+
     def test_single_scaling_window_requires_more_orders_and_repeatability(self):
         run = self.evidence_run()
         run["request"]["facts"]["economics"] = self.realized_economics()

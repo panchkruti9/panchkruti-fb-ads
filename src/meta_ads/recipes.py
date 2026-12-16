@@ -12,6 +12,7 @@ def capabilities(run):
         "creative_formats": {"state": "available", "values": formats},
         "existing_audiences": {"state": "unverified", "check": "Read account audience inventory and delivery eligibility."},
         "website_audience_creation": {"state": "unverified", "recipe": "AUDIENCE", "check": "Verify dataset access and Meta audience terms."},
+        "engagement_audience_creation": {"state": "unverified", "recipe": "AUDIENCE", "check": "Verify the connected Page, Instagram account or account-owned videos and Meta delivery eligibility."},
         "budget_redistribution": {"state": "available", "recipe": "ALLOCATE", "scope": "Enrolled campaigns for this client/account at their actual funding level; decreases first."},
         "automatic_placements": {"state": "available", "scope": "Explicit supported placement set remains the maximum allowed inventory."},
         "catalogue_sales": {"state": "unverified", "check": "Verify existing catalogue/product set, product mapping and permissions."},
@@ -43,6 +44,10 @@ def inspect_capabilities(store, run, client):
             "check": "Inventory read succeeded; verify each selected audience's delivery eligibility before use."}
     except (Stop, KeyError, ValueError, OSError) as error:
         data["limitations"].append("Audience discovery: " + str(error))
+    try:
+        data["saved_audiences"] = client.saved_audience_inventory()
+    except (Stop, AttributeError, KeyError, ValueError, OSError) as error:
+        data["limitations"].append("Saved audience discovery: " + str(error))
     page = account_identity("page_id")
     if page:
         try:
@@ -77,6 +82,8 @@ def inspect_capabilities(store, run, client):
 
 def audience_recipe(run, client):
     spec = run["records"]["optimization-decision"]["data"].get("audience")
+    if isinstance(spec, dict) and spec.get("scope") in {"facebook-engagement", "instagram-engagement", "video-engagement"}:
+        return engagement_audience_recipe(run, client, spec)
     required = {"name", "event", "retention_days", "product_url"}
     require(isinstance(spec, dict) and required <= spec.keys() <= required | {"scope"},
             "Website audience needs name, event, retention_days and exact product_url.")
@@ -104,6 +111,40 @@ def audience_recipe(run, client):
     return {"name": name, "subtype": "WEBSITE", "retention_days": days, "rule": rule,
             "audience_scope": scope,
             "description": string(run["records"]["optimization-decision"]["data"]["rationale"])}
+
+
+def engagement_audience_recipe(run, client, spec):
+    scope = spec["scope"]
+    required = {"name", "scope", "retention_days"}
+    if scope == "video-engagement":
+        required.add("video_ids")
+    require(set(spec) == required, "Invalid engagement audience fields.")
+    name = campaign_key(spec["name"])
+    require(name.startswith(run["request"]["name"] + "-"), "Audience name is outside this product's managed namespace.")
+    days = spec["retention_days"]
+    require(type(days) is int and 1 <= days <= 180, "Engagement audience retention must be 1..180 days.")
+    data = {"name": name, "subtype": "ENGAGEMENT", "retention_days": days, "audience_scope": scope,
+            "description": string(run["records"]["optimization-decision"]["data"]["rationale"])}
+    if scope == "video-engagement":
+        ids = spec["video_ids"]
+        require(isinstance(ids, list) and 1 <= len(ids) <= 25, "Choose 1..25 account-owned Meta videos.")
+        ids = [meta_id(value) for value in ids]
+        require(len(set(ids)) == len(ids), "Audience videos must be distinct.")
+        owned = {item["id"] for item in client.pages(client.prefix + "/advideos", "id")}
+        require(set(ids) <= owned, "A video was not found in the configured account's video inventory.")
+        return {**data, "prefill": True, "rule": [{"object_id": value, "event_name": "video_view_25_percent"} for value in ids]}
+
+    if scope == "facebook-engagement":
+        source_id = meta_id(account_identity("page_id"))
+        edge, source_type, event = "promote_pages", "page", "page_engaged"
+    else:
+        source_id = meta_id(account_identity("instagram_id"))
+        edge, source_type, event = "connected_instagram_accounts", "ig_business", "ig_business_profile_all"
+    available = {item["id"] for item in client.pages(client.prefix + "/" + edge, "id")}
+    require(source_id in available, "The approved engagement source is not linked to this ad account.")
+    return {**data, "rule": {"inclusions": {"operator": "or", "rules": [{
+        "event_sources": [{"id": source_id, "type": source_type}], "retention_seconds": days * 86400,
+        "filter": {"operator": "and", "filters": [{"field": "event", "operator": "eq", "value": event}]}}]}}}
 
 
 def carousel_cards(ad, selected, live):
