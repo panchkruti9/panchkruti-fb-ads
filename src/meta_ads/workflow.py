@@ -433,6 +433,15 @@ def submit(store, run, output):
             group(run, "create")
     elif step == "activation-check":
         run["step"] = "activate"
+    elif step == "audience-planning" and output["data"].get("create_audiences"):
+        audience_specs = output["data"]["create_audiences"]
+        require(isinstance(audience_specs, list) and 1 <= len(audience_specs) <= 4,
+                "Select one to four audience creation specifications.")
+        run["audience_creation_queue"] = audience_specs
+        run["records"]["optimization-decision"] = {"data": {
+            "decision": "AUDIENCE", "audience": audience_specs[0],
+            "rationale": "Owner-approved retargeting audience for the assigned product."}}
+        run["step"] = "audience-creation"
     elif step == "existing-campaign-review":
         if output["data"]["decision"] == "check_activation":
             require(run["meta"].get("pending_batch"), "The registered draft needs verified activation checks.")
@@ -631,7 +640,20 @@ def execute(store, run_id, client_factory=None):
                 schedule(run, outcome="STOP")
         elif op == "audience":
             run.setdefault("managed_audiences", []).append(receipt)
-            schedule(run)
+            if step == "audience-creation":
+                queue = run["audience_creation_queue"]
+                require(queue and queue[0]["name"] == receipt["name"], "Audience receipt differs from the approved queue.")
+                queue.pop(0)
+                run.update(status="ready", proposal=None, blockers=[])
+                run.pop("approval", None)
+                if queue:
+                    run["records"]["optimization-decision"]["data"]["audience"] = queue[0]
+                else:
+                    run.pop("audience_creation_queue")
+                    run["step"] = "audience-planning"
+                    run.pop("connected_context", None)
+            else:
+                schedule(run)
         else:
             if op == "resume":
                 run.pop("management_pause", None)
