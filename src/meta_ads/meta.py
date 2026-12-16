@@ -288,6 +288,9 @@ class Meta:
                   "approximate_count_lower_bound,approximate_count_upper_bound,fields_violating_integrity_policy")
         return list(self.pages(self.prefix + "/customaudiences", fields))
 
+    def saved_audience_inventory(self):
+        return list(self.pages(self.prefix + "/saved_audiences", "id,name,run_status,targeting"))
+
     def creative(self, creative_id, link, fmt):
         item = self.owned(creative_id, "object_story_spec,url_tags,asset_feed_spec,product_set_id")
         require(not item.get("asset_feed_spec"), "Dynamic creative variations require a separate verified recipe.")

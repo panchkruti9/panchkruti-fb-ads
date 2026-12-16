@@ -236,7 +236,7 @@ def read_object(client, node, status):
     if status is not None:
         fields += ",configured_status,effective_status"
     data = client.owned(node["id"], fields)
-    if isinstance(expected.get("rule"), dict) and isinstance(data.get("rule"), str):
+    if isinstance(expected.get("rule"), (dict, list)) and isinstance(data.get("rule"), str):
         data["rule"] = json.loads(data["rule"])
     if "targeting" in expected:
         remote = data.get("targeting") or {}
@@ -595,6 +595,8 @@ class Executor:
     def create(self, key, kind, edge, payload, extra=None):
         client = self.client
         expected = {k: v for k, v in payload.items() if k != "status"}
+        if kind == "audience":
+            expected.pop("prefill", None)  # Meta accepts this on create; it is not a readable audience field.
         if kind == "ad":
             expected["creative"] = {"id": payload["creative"]["creative_id"]}
         status = payload.get("status")
@@ -867,6 +869,8 @@ class Executor:
         op, data = self.proposal["operation"], self.action
         if op == "audience":
             payload = {k: v for k, v in data.items() if k not in {"retention_days", "audience_scope"}}
+            if data.get("audience_scope") == "video-engagement":
+                payload["retention_days"] = data["retention_days"]
             node = self.create("audience:" + data["name"], "audience", "customaudiences", payload)
             return {"audience_id": node["id"], "name": data["name"], "scope": data.get("audience_scope", "product-page"),
                     "eligibility": "Verify population and delivery status before targeting."}
