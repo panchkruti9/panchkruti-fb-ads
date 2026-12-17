@@ -653,6 +653,8 @@ class Executor:
 
     def media(self, asset):
         video = asset["mime"] == "video/mp4"
+        if video and asset["bytes"] > 50 * 1024 * 1024:
+            return self.chunked_video(asset)
         def verify(response):
             if video:
                 item = self.client.request(response["id"], {"fields": "id,status"})
@@ -675,6 +677,79 @@ class Executor:
                 raw = drive_media(asset)
         return self.step(key, {"kind": "video" if video else "image", "asset": asset},
                          lambda: upload(self.client, asset, raw), verify)
+
+    def chunked_video(self, asset):
+        """Upload approved original bytes in provider-sized, journaled chunks."""
+        if self.run.get("connected"):
+            from .connected import read_media
+            raw = read_media(self.store, self.run, asset)
+        else:
+            raw = drive_media(asset)
+        key = "video:" + asset["file_id"]
+        edge = self.client.prefix + "/advideos"
+
+        def start_check(response):
+            meta_id(str(response.get("upload_session_id", "")))
+            meta_id(str(response.get("video_id", "")))
+            require(str(response.get("start_offset", "")).isdigit()
+                    and str(response.get("end_offset", "")).isdigit(), "Invalid Meta upload offsets.")
+            return response
+
+        session = self.step(key + ":start", {"kind": "video_upload_start", "asset": asset},
+            lambda: self.client.request(edge, {"upload_phase": "start", "file_size": len(raw)}, post=True), start_check)
+        session_id, video_id = str(session["upload_session_id"]), str(session["video_id"])
+        start, end = int(session["start_offset"]), int(session["end_offset"])
+        while start < end:
+            require(0 <= start < end <= len(raw) and end - start <= 32 * 1024 * 1024,
+                    "Meta returned invalid video chunk bounds.")
+            chunk_start, chunk_end = start, end
+
+            def send_chunk():
+                boundary = uuid.uuid4().hex
+                fields = {"upload_phase": "transfer", "upload_session_id": session_id, "start_offset": str(chunk_start)}
+                body = b"".join((f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+                                 for k, v in fields.items()))
+                body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"video_file_chunk\"; filename=\"chunk.mp4\"\r\n"
+                         "Content-Type: application/octet-stream\r\n\r\n").encode()
+                body += raw[chunk_start:chunk_end] + f"\r\n--{boundary}--\r\n".encode()
+                req = Request(f"https://graph.facebook.com/{self.client.version}/{edge}", data=body,
+                              headers={"Authorization": f"Bearer {self.client.token}",
+                                       "Content-Type": f"multipart/form-data; boundary={boundary}"})
+                try:
+                    with self.client.opener.open(req, timeout=120) as response:
+                        return json.load(response)
+                except HTTPError as error:
+                    from .meta import provider_error
+                    raise Stop(provider_error(error, edge, self.client.token)) from None
+                except (OSError, ValueError):
+                    raise Stop("Meta video chunk upload was not confirmed. Reconcile before retrying.") from None
+
+            def check_chunk(response):
+                require(str(response.get("start_offset", "")).isdigit() and str(response.get("end_offset", "")).isdigit(),
+                        "Invalid Meta chunk response.")
+                require(int(response["start_offset"]) == chunk_end, "Meta did not confirm the uploaded byte range.")
+                return response
+
+            part = self.step(key + ":chunk:" + str(chunk_start),
+                {"kind": "video_upload_chunk", "session_id": session_id, "start": start, "end": end},
+                send_chunk, check_chunk)
+            start, end = int(part["start_offset"]), int(part["end_offset"])
+        require(start == end == len(raw), "Meta video upload did not complete all bytes.")
+
+        def finish_check(response):
+            require(response.get("success") is True, "Meta did not confirm video upload finish.")
+            return {"id": video_id}
+
+        result = self.step(key + ":finish", {"kind": "video_upload_finish", "session_id": session_id, "video_id": video_id},
+            lambda: self.client.request(edge, {"upload_phase": "finish", "upload_session_id": session_id,
+                                              "title": asset["file_id"]}, post=True), finish_check)
+        item = self.client.request(result["id"], {"fields": "id,status"})
+        status = item.get("status", {}).get("video_status")
+        require(item["id"] == result["id"], "Unexpected Meta video ID.")
+        if status in {"processing", "uploading"}:
+            raise Deferred(f"Video {result['id']} is {status}. The operator dispatcher will read it again.")
+        require(status == "ready", f"Video {result['id']} has status {status or 'unknown'}. Inspect in Meta.")
+        return result
 
     def budget(self, *, add=0, replace=None, enforce_cap=False):
         impact = self.client.budget(replace=replace, add=add)
