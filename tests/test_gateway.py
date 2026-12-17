@@ -162,4 +162,22 @@ class GatewayTest(unittest.TestCase):
         self.assertIn("previews",report["checks"])
         self.assertEqual(report["checks"]["campaign"]["configured_status"],"PAUSED")
 
+    def test_launch_audit_checks_all_purchase_stats_pages(self):
+        run={"meta":{"id":"123","name":"agi-launch-test","pending_batch":{
+            "identity":{"pixel_id":"456"},"ad_ids":[]}}}
+        class Client:
+            prefix="act_99"
+            def details(self): return {}
+            def budget(self): return {}
+            def scope(self,*args): return {}
+            def request(self,*args): return {}
+            def pages(self,path,fields,**params):
+                if path.endswith('/stats'):
+                    yield {"data":[{"value":"PageView","count":10}]}
+                    yield {"data":[{"value":"Purchase","count":2}]}
+                else: yield {"id":"456"}
+        with patch("meta_ads.execution.previews",return_value={}), patch("meta_ads.meta_catchup.draft_readback",return_value={}):
+            report=gateway.launch_audit(run,Client())
+        self.assertEqual(report["checks"]["purchase_source"]["data"][1]["data"][0]["count"],2)
+
 if __name__ == "__main__":unittest.main()
