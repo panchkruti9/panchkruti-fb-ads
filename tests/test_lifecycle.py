@@ -451,6 +451,20 @@ class LifecycleTest(unittest.TestCase):
             with self.assertRaisesRegex(Stop, "differ from the proposal"):
                 read_object(self.client, node, None)
 
+    def test_meta_video_preview_url_does_not_change_creative_fingerprint(self):
+        from meta_ads.meta import Meta
+        video = {"id": "103", "object_story_spec": {"video_data": {
+            "video_id": "123", "image_hash": "hash1", "image_url": "https://example.test/preview1",
+            "call_to_action": {"value": {"link": "https://shop.test-example.com/products/duo"}}}}}
+        client = Meta.__new__(Meta)
+        with configured({"website": "https://shop.test-example.com"}):
+            with patch.object(client, "owned", side_effect=lambda *_: deepcopy(video)):
+                first = client.creative("103", "https://shop.test-example.com/products/duo", "video")
+                video["object_story_spec"]["video_data"]["image_url"] = "https://example.test/preview2"
+                self.assertEqual(first, client.creative("103", "https://shop.test-example.com/products/duo", "video"))
+                video["object_story_spec"]["video_data"]["image_hash"] = "different"
+                self.assertNotEqual(first, client.creative("103", "https://shop.test-example.com/products/duo", "video"))
+
     def test_operator_setup_distinguishes_paused_build_from_launch(self):
         with configured({"policy": {"operators": [], "owners": [], "owner_approval_actions": ["activate", "budget"]}}):
             run = {"request": {}, "step": "campaign-build"}
