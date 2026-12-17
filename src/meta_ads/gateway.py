@@ -328,8 +328,9 @@ def launch_audit(run, client):
     }
     if pixel:
         checks["account_pixels"] = lambda: list(client.pages(client.prefix + "/adspixels", "id,name"))
-        checks["purchase_source"] = lambda: client.request(pixel + "/stats", {
-            "aggregation": "event_total_counts", "start_time": end - 7 * 86400, "end_time": end})
+        checks["purchase_source"] = lambda: {"data": list(client.pages(
+            pixel + "/stats", "", aggregation="event_total_counts",
+            start_time=end - 7 * 86400, end_time=end))}
     report = {"observed_at": stamp(), "pixel_id": pixel, "checks": {}, "issues": {}}
     for name, collect in checks.items():
         try:

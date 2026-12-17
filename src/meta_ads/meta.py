@@ -206,7 +206,7 @@ class Meta:
         return result
 
     def pages(self, path, fields, **params):
-        params = {"fields": fields, "limit": 100, **params}
+        params = {**({"fields": fields} if fields else {}), "limit": 100, **params}
         seen = set()
         for _ in range(500):
             result = self.request(path, params)
