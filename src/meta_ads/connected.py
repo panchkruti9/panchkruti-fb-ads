@@ -340,7 +340,7 @@ def collect_step(store, run_id, packet, *, client_factory=client_for):
     require(run.get("connected") and packet.get("revision") == run["revision"],
             "Reload the current connected step before collecting its evidence.")
     step = run["step"]
-    build = GATES.get(step) == "build" and run["status"] in {"ready", "approved"}
+    build = GATES.get(step) == "build" and run["status"] in {"ready", "approved", "execution_blocked"}
     require(run["status"] == "ready" or build, "The run is waiting for a decision.")
     with configured(run["request"]["brand"]):
         context = {}
